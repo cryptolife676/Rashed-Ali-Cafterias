@@ -4,6 +4,7 @@ import { formatMoney, formatMonth } from '@/lib/utils';
 import { getTeamByBranch } from '@/lib/team';
 import { minMonth, nextMonth, previousMonthDubai } from '@/lib/months';
 import ProfitEntryForm, { type DeclaredMonth } from '@/components/ProfitEntryForm';
+import ProfitSplitTable, { type ProfitSplit } from '@/components/ProfitSplitTable';
 import { Wallet, Users, type LucideIcon } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
@@ -39,13 +40,19 @@ export default async function DashboardPage() {
   // shareholders directly is filtered by RLS to the caller's own rows, which
   // showed Shabeer 0 members everywhere and blocked his entries.
   const branchIds = (branches ?? []).map((b) => b.id as string);
-  const [team, { data: allDeclared }] = await Promise.all([
+  const [team, { data: allDeclared }, { data: splitRows }] = await Promise.all([
     getTeamByBranch(supabase, branchIds),
     supabase
       .from('monthly_profits')
       .select('branch_id, period_month, declared_amount, is_locked')
       .order('period_month', { ascending: false }),
+    // Null until migration 0021 is applied; the table is hidden until then.
+    supabase.from('branch_profit_splits').select('branch_id, shabeer_pct'),
   ]);
+  const splits: ProfitSplit[] = (splitRows ?? []).map((s) => ({
+    branch_id: s.branch_id as string,
+    shabeer_pct: Number(s.shabeer_pct),
+  }));
   const declaredList: DeclaredMonth[] = (allDeclared ?? []).map((d) => ({
     branch_id: d.branch_id as string,
     period_month: d.period_month as string,
@@ -176,6 +183,14 @@ export default async function DashboardPage() {
           })}
         </div>
       </section>
+
+      {splits.length > 0 && (
+        <ProfitSplitTable
+          branches={(branches ?? []).map((b) => ({ id: b.id as string, name: b.name as string }))}
+          team={team}
+          splits={splits}
+        />
+      )}
 
       {/* Combined KPIs (all branches) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

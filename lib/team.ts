@@ -14,7 +14,7 @@ type ServerSupabase = Awaited<ReturnType<typeof createClient>>;
  * returns only names, ownership and split weights, not anyone's money.
  *
  * `split_weight` is what a team amount is divided by. It equals ownership
- * unless a branch sets its own (Ajwa: Ajmal 10,000 : Naser 5,000, while their
+ * unless a branch sets its own (Ajwa: Ajmal and Naser equally, while their
  * ownership there is not agreed yet). The fallback keeps this working against
  * a database that predates the split_weight column.
  *

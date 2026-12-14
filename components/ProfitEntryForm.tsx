@@ -13,7 +13,7 @@ export type TeamMember = {
   display_name: string;
   ownership_pct: number;
   // What a team amount is divided by: ownership, unless the branch sets its own
-  // weights (Ajwa: Ajmal 10,000 : Naser 5,000).
+  // weights (Ajwa: Ajmal and Naser equally).
   split_weight: number;
 };
 

@@ -1,4 +1,16 @@
 -- =====================================================================
+-- CANCELLED 2026-12-14 — DO NOT RUN. Never applied to the live database.
+--
+-- The owner decided Shabeer's profit stays separate: declared amounts for
+-- Ajman and Ummu Gaffa are the team's only and exclude his share. This file
+-- would add him to the group and raise those amounts. Kept for history; the
+-- block below stops it if it is run by mistake.
+-- =====================================================================
+do $$ begin
+  raise exception 'Migration 0018 is cancelled: Shabeer''s profit is kept separate. Nothing was changed.';
+end $$;
+
+-- =====================================================================
 -- Migration 0018 — Ajman: Shabeer joins the group; the group amount is his
 --                  whole 14% pool
 --
