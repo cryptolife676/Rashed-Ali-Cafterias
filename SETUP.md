@@ -174,7 +174,7 @@ row reverses one handover and deletes its withdrawal (admin only, audit-logged).
 
 ### Shareholder
 - Logs in → redirected to `/portfolio`.
-- Sees: ownership %, total invested, profit earned, total withdrawn, remaining balance, all distributions, investments, withdrawals — all RLS-restricted to their own rows.
+- Sees: ownership %, total invested, profit earned, total withdrawn, profit due (earned − withdrawn), all distributions, investments, withdrawals — all RLS-restricted to their own rows.
 
 ---
 

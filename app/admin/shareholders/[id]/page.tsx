@@ -53,8 +53,7 @@ export default async function ShareholderDetailPage({
     .order('full_name');
 
   const branchName = branches?.find((b) => b.id === sh.branch_id)?.name ?? '—';
-  const balance =
-    Number(summary?.total_invested ?? 0) +
+  const profitDue =
     Number(summary?.total_profit_earned ?? 0) -
     Number(summary?.total_withdrawn ?? 0);
 
@@ -78,7 +77,7 @@ export default async function ShareholderDetailPage({
         <div className="grid grid-cols-3 gap-4">
           <div className="kpi"><span className="kpi-label">Invested</span><span className="kpi-value text-base">{formatMoney(summary?.total_invested ?? 0)}</span></div>
           <div className="kpi"><span className="kpi-label">Profit</span><span className="kpi-value text-base">{formatMoney(summary?.total_profit_earned ?? 0)}</span></div>
-          <div className="kpi"><span className="kpi-label">Balance</span><span className="kpi-value text-base">{formatMoney(balance)}</span></div>
+          <div className="kpi"><span className="kpi-label">Profit due</span><span className="kpi-value text-base">{formatMoney(profitDue)}</span></div>
         </div>
       </div>
 

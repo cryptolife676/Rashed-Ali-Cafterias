@@ -89,7 +89,7 @@ export default async function PortfoliosPage({
       investments: investments ?? [],
       withdrawals: withdrawals ?? [],
       items: sortDistributionItems(items ?? [], (it: any) => shBranch.get(it.shareholder_id) ?? ''),
-      totals: { invested, earned, withdrawn, balance: invested + earned - withdrawn },
+      totals: { invested, earned, withdrawn, profitDue: earned - withdrawn },
       shBranch,
     };
   }
@@ -166,7 +166,7 @@ export default async function PortfoliosPage({
                 <div className="kpi"><span className="kpi-label">Total Invested</span><span className="kpi-value">{formatMoney(view.totals.invested)}</span></div>
                 <div className="kpi"><span className="kpi-label">Profit Earned</span><span className="kpi-value">{formatMoney(view.totals.earned)}</span></div>
                 <div className="kpi"><span className="kpi-label">Withdrawn</span><span className="kpi-value">{formatMoney(view.totals.withdrawn)}</span></div>
-                <div className="kpi"><span className="kpi-label">Balance</span><span className="kpi-value">{formatMoney(view.totals.balance)}</span></div>
+                <div className="kpi"><span className="kpi-label">Profit Due</span><span className="kpi-value">{formatMoney(view.totals.profitDue)}</span></div>
               </div>
 
               {/* Ownership by branch */}

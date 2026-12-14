@@ -67,7 +67,9 @@ export default async function PortfolioPage() {
   const totalInvested = (summaries ?? []).reduce((a, s: any) => a + Number(s.total_invested ?? 0), 0);
   const totalEarned   = (summaries ?? []).reduce((a, s: any) => a + Number(s.total_profit_earned ?? 0), 0);
   const totalWithdrawn = (summaries ?? []).reduce((a, s: any) => a + Number(s.total_withdrawn ?? 0), 0);
-  const balance = totalInvested + totalEarned - totalWithdrawn;
+  // Profit still to be paid. Capital is left out: it is tied up in the
+  // cafeterias, so adding it made the figure look like cash owed.
+  const profitDue = totalEarned - totalWithdrawn;
 
   // Map shareholder id → branch name for display
   const shBranch = new Map(
@@ -112,7 +114,7 @@ export default async function PortfolioPage() {
           <div className="kpi"><span className="kpi-label">Total Invested</span><span className="kpi-value">{formatMoney(totalInvested)}</span></div>
           <div className="kpi"><span className="kpi-label">Profit Earned</span><span className="kpi-value">{formatMoney(totalEarned)}</span></div>
           <div className="kpi"><span className="kpi-label">Withdrawn</span><span className="kpi-value">{formatMoney(totalWithdrawn)}</span></div>
-          <div className="kpi"><span className="kpi-label">Balance</span><span className="kpi-value">{formatMoney(balance)}</span></div>
+          <div className="kpi"><span className="kpi-label">Profit Due</span><span className="kpi-value">{formatMoney(profitDue)}</span></div>
         </div>
 
         {/* Per-branch ownership breakdown */}
