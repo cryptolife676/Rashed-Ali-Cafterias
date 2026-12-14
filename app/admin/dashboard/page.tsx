@@ -5,7 +5,7 @@ import { getTeamByBranch } from '@/lib/team';
 import { minMonth, nextMonth, previousMonthDubai } from '@/lib/months';
 import ProfitEntryForm, { type DeclaredMonth } from '@/components/ProfitEntryForm';
 import ProfitSplitTable, { type ProfitSplit } from '@/components/ProfitSplitTable';
-import { Wallet, Users, type LucideIcon } from 'lucide-react';
+import { ExternalLink, Wallet, Users, type LucideIcon } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +40,7 @@ export default async function DashboardPage() {
   // shareholders directly is filtered by RLS to the caller's own rows, which
   // showed Shabeer 0 members everywhere and blocked his entries.
   const branchIds = (branches ?? []).map((b) => b.id as string);
-  const [team, { data: allDeclared }, { data: splitRows }] = await Promise.all([
+  const [team, { data: allDeclared }, { data: splitRows }, { data: links }] = await Promise.all([
     getTeamByBranch(supabase, branchIds),
     supabase
       .from('monthly_profits')
@@ -48,6 +48,8 @@ export default async function DashboardPage() {
       .order('period_month', { ascending: false }),
     // Null until migration 0021 is applied; the table is hidden until then.
     supabase.from('branch_profit_splits').select('branch_id, shabeer_pct'),
+    // RLS returns only the signed-in person's own links (migration 0022).
+    supabase.from('private_links').select('id, title, url').order('created_at'),
   ]);
   const splits: ProfitSplit[] = (splitRows ?? []).map((s) => ({
     branch_id: s.branch_id as string,
@@ -131,7 +133,21 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-semibold">Dashboard</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Dashboard</h1>
+        {(links ?? []).map((l) => (
+          <a
+            key={l.id as string}
+            href={l.url as string}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-secondary inline-flex items-center gap-2 text-sm"
+          >
+            <ExternalLink className="w-4 h-4" aria-hidden />
+            {l.title as string}
+          </a>
+        ))}
+      </div>
 
       {/* Entering the month's figure is why Shabeer opens the site, so it
           comes first: one card per cafeteria, month already suggested. */}
