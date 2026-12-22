@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { requireAdmin } from '@/lib/auth/guards';
 import { formatMoney } from '@/lib/utils';
+import { getOpenShares, addOpenToSummaries } from '@/lib/open-shares';
 import EditShareholderForm from './EditShareholderForm';
 import InvestmentManager from './InvestmentManager';
 import WithdrawalManager from './WithdrawalManager';
@@ -18,7 +19,7 @@ export default async function ShareholderDetailPage({
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: sh }, { data: branches }, { data: investments }, { data: withdrawals }, { data: summary }] = await Promise.all([
+  const [{ data: sh }, { data: branches }, { data: investments }, { data: withdrawals }, { data: summaryRow }, open] = await Promise.all([
     supabase
       .from('shareholders')
       .select('id, display_name, ownership_pct, branch_id, profile_id, is_active, joined_at, payout_via_profile_id')
@@ -37,10 +38,12 @@ export default async function ShareholderDetailPage({
       .order('withdrawn_at', { ascending: false }),
     supabase
       .from('v_shareholder_summary')
-      .select('total_invested, total_profit_earned, total_withdrawn')
+      .select('shareholder_id, total_invested, total_profit_earned, total_withdrawn')
       .eq('shareholder_id', id)
       .maybeSingle(),
+    getOpenShares(supabase, [id]),
   ]);
+  const summary = summaryRow ? addOpenToSummaries([summaryRow], open)[0] : null;
 
   if (!sh) notFound();
 

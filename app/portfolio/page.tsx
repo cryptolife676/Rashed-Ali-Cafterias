@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { requireShareholder } from '@/lib/auth/guards';
 import { createClient } from '@/lib/supabase/server';
 import { formatMoney, formatDate, formatMonth } from '@/lib/utils';
-import { sumBy, distributionTotals, runOf, sortDistributionItems } from '@/lib/totals';
+import { getOpenShares, withOpenShares, addOpenToSummaries } from '@/lib/open-shares';
+import { sumBy, distributionTotals, sortDistributionItems } from '@/lib/totals';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,7 +39,7 @@ export default async function PortfolioPage() {
   const displayName = shareholderRows[0].display_name;
 
   // Fetch all data across every branch this person is in
-  const [{ data: summaries }, { data: investments }, { data: withdrawals }, { data: items }] =
+  const [{ data: summaryRows }, { data: investments }, { data: withdrawals }, { data: itemRows }, openShares] =
     await Promise.all([
       supabase
         .from('v_shareholder_summary')
@@ -61,7 +62,10 @@ export default async function PortfolioPage() {
         )
         .in('shareholder_id', shareholderIds)
         .order('created_at', { ascending: false }),
+      getOpenShares(supabase, shareholderIds),
     ]);
+  const { items, open } = withOpenShares(itemRows ?? [], openShares);
+  const summaries = addOpenToSummaries(summaryRows ?? [], open);
 
   // Aggregate totals across all branches
   const totalInvested = (summaries ?? []).reduce((a, s: any) => a + Number(s.total_invested ?? 0), 0);
@@ -78,12 +82,7 @@ export default async function PortfolioPage() {
 
   // Newest month first; the query returns them in creation order, which put
   // the 2025 imports ahead of 2023.
-  // Drafts and voided runs are left out: they are not owed, and RLS hides their
-  // month from members, which showed up as a blank row.
-  const liveItems = (items ?? []).filter((it) =>
-    ['approved', 'paid'].includes(runOf(it as any)?.status ?? ''),
-  );
-  const sortedItems = sortDistributionItems(liveItems, (it) => shBranch.get(it.shareholder_id) ?? '');
+  const sortedItems = sortDistributionItems(items, (it) => shBranch.get(it.shareholder_id) ?? '');
 
   return (
     <div className="min-h-screen bg-slate-50">

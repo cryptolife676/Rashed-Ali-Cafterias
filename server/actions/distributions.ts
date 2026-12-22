@@ -9,7 +9,9 @@ import {
   DistributionRunInput,
   AdjustItemInput,
 } from '@/lib/validators/distribution';
+import { todayDubai } from '@/lib/months';
 import { allocateLargestRemainder, round2 } from '@/lib/accounting/distribution';
+import { payDistributionItems } from './payouts';
 import type { ActionResult } from './types';
 
 const idSchema = z.string().uuid('Invalid ID');
@@ -220,17 +222,16 @@ export async function approveDistributionRun(run_id: string): Promise<ActionResu
 }
 
 /**
- * One step from a declared month to amounts members can see: create the run if
- * there isn't one, then approve it, which locks the month.
+ * Fix a declared month: create the run if there isn't one, then approve it,
+ * which locks the month. Members already see their shares before this.
  *
  * `expectedAmount` is the figure the admin was looking at. If it was changed
  * meanwhile, stop rather than lock an amount they never saw.
  */
-export async function confirmMonth(
+async function confirmMonth(
   profitId: string,
   expectedAmount: number,
 ): Promise<ActionResult> {
-  await requireAdmin();
   if (!idSchema.safeParse(profitId).success) return { ok: false, error: 'Invalid ID' };
 
   const supabase = await createClient();
@@ -268,6 +269,41 @@ export async function confirmMonth(
   revalidatePath('/admin/profit');
   revalidatePath('/portfolio');
   return res;
+}
+
+/**
+ * Mark one member's share forwarded in a month that isn't locked yet: fix the
+ * month first, then pay that member's item.
+ */
+export async function forwardOpenShare(input: {
+  profitId: string;
+  shareholderId: string;
+  expectedAmount: number;
+  paidOn: string;
+  remarks: string | null;
+}): Promise<ActionResult> {
+  await requireAdmin();
+  if (!idSchema.safeParse(input.shareholderId).success) return { ok: false, error: 'Invalid ID' };
+  // Check before locking anything; the payment step validates it fully.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.paidOn) || input.paidOn > todayDubai()) {
+    return { ok: false, error: 'Pick the date it was paid, today or earlier' };
+  }
+
+  const fixed = await confirmMonth(input.profitId, input.expectedAmount);
+  if (!fixed.ok) return fixed;
+
+  const supabase = await createClient();
+  const { data: item, error } = await supabase
+    .from('distribution_items')
+    .select('id, run:distribution_runs!inner(monthly_profit_id, status)')
+    .eq('shareholder_id', input.shareholderId)
+    .eq('run.monthly_profit_id', input.profitId)
+    .neq('run.status', 'void')
+    .maybeSingle<{ id: string }>();
+  if (error) return { ok: false, error: error.message };
+  if (!item) return { ok: false, error: 'This member has no share in this month.' };
+
+  return payDistributionItems([item.id], { paidOn: input.paidOn, remarks: input.remarks });
 }
 
 export async function payDistributionRun(run_id: string): Promise<ActionResult> {

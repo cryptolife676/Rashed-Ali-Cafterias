@@ -17,6 +17,7 @@ type RunRow = {
   items: {
     id: string;
     final_amount: number;
+    shareholder_id: string;
     paid_at: string | null;
     payment_ref: string | null;
     shareholder: { display_name: string } | null;
@@ -31,7 +32,7 @@ type DeclaredRow = {
 };
 
 /**
- * Every profit amount in one place: waiting, due and forwarded.
+ * Every profit amount in one place: due and forwarded.
  *
  * Built from the declared months as well as the runs, because a month with no
  * run has no payouts and would otherwise be missing without explanation.
@@ -49,7 +50,7 @@ export default async function ProfitPage() {
       .from('distribution_runs')
       .select(
         'id, status, period_start, branch_id, is_backfill, monthly_profit_id, ' +
-          'items:distribution_items(id, final_amount, paid_at, payment_ref, shareholder:shareholders(display_name))',
+          'items:distribution_items(id, shareholder_id, final_amount, paid_at, payment_ref, shareholder:shareholders(display_name))',
       )
       .neq('status', 'void')
       .order('period_start', { ascending: false }),
@@ -82,10 +83,11 @@ export default async function ProfitPage() {
         declared: Number(d.declared_amount),
         branch: branchName.get(d.branch_id) ?? '—',
         month: d.period_month,
-        confirmed: false,
+        locked: false,
         historical: false,
         items: members.map((m, i) => ({
           id: m.shareholder_id,
+          shareholderId: m.shareholder_id,
           member: m.display_name,
           amount: amounts[i],
           paidAt: null,
@@ -93,12 +95,13 @@ export default async function ProfitPage() {
         })),
       };
     }),
-    // A draft that predates the monthly-profit model can't be confirmed.
+    // A draft that predates the monthly-profit model can't be approved.
     ...runs
       .filter((r) => r.status !== 'draft' || r.monthly_profit_id)
       .map((r): ProfitMonth => {
         const items = (r.items ?? []).map((it) => ({
           id: it.id,
+          shareholderId: it.shareholder_id,
           member: it.shareholder?.display_name ?? '—',
           amount: Number(it.final_amount),
           paidAt: it.paid_at,
@@ -111,7 +114,7 @@ export default async function ProfitPage() {
           declared: d ? Number(d.declared_amount) : items.reduce((a, i) => a + i.amount, 0),
           branch: branchName.get(r.branch_id) ?? '—',
           month: r.period_start,
-          confirmed: r.status !== 'draft',
+          locked: r.status !== 'draft',
           historical: r.is_backfill,
           items: items.sort((a, b) => a.member.localeCompare(b.member)),
         };
@@ -123,8 +126,8 @@ export default async function ProfitPage() {
       <div>
         <h1 className="text-2xl font-semibold">Profit</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Every member&apos;s profit, month by month. Tick an amount once you have forwarded it;
-          it is then locked.
+          Members see their share as soon as a month&apos;s amount is saved. Tick a share once you
+          have forwarded it; it is then locked.
         </p>
       </div>
       <ProfitBoard months={months} today={todayDubai()} />
