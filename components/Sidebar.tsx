@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard, CalendarRange, Users, PieChart, BadgeDollarSign,
-  HandCoins, FileText, ScrollText, KeyRound,
+  HandCoins, FileText, Coins, ScrollText, KeyRound,
 } from 'lucide-react';
 
 const items = [
@@ -16,6 +16,11 @@ const items = [
   { href: '/admin/payouts',        label: 'Payouts',        icon: HandCoins },
   { href: '/admin/reports',        label: 'Reports',        icon: FileText },
   { href: '/admin/audit-logs',     label: 'Audit Logs',     icon: ScrollText },
+];
+
+// Admins only: this page confirms months and marks money as forwarded.
+const adminItems = [
+  { href: '/admin/profit',         label: 'Profit',         icon: Coins },
 ];
 
 // Owner-only: setting another person's password is impersonation-capable.
@@ -36,7 +41,8 @@ export default function Sidebar({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const nav = [...items, ...(role === 'super_admin' ? superAdminItems : [])];
+  const isAdmin = role === 'super_admin' || role === 'admin';
+  const nav = [items[0], ...(isAdmin ? adminItems : []), ...items.slice(1), ...(role === 'super_admin' ? superAdminItems : [])];
 
   return (
     <div className="h-full flex flex-col" style={{ background: '#0c0b09' }}>

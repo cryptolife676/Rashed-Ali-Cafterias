@@ -105,7 +105,7 @@ export default function EditShareholderForm({ shareholder, branches, handlers }:
         <input type="checkbox" name="is_active" defaultChecked={shareholder.is_active} />
         Active
       </label>
-      <div className="md:col-span-3 flex gap-2 justify-end">
+      <div className="md:col-span-3 flex flex-wrap gap-2 justify-end">
         <button type="button" className="btn-secondary" disabled={pending} onClick={onDeactivate}>Deactivate</button>
         <button type="button" className="btn-danger" disabled={pending} onClick={onDelete}>Delete</button>
         <button className="btn-primary" disabled={pending}>{pending ? 'Saving…' : 'Save changes'}</button>
