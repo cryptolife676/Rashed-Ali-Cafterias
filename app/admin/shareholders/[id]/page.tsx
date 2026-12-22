@@ -74,7 +74,7 @@ export default async function ShareholderDetailPage({
             <div className="text-xs text-amber-600 mt-1">⚠ No login linked — this person can&apos;t access their portfolio yet.</div>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
           <div className="kpi"><span className="kpi-label">Invested</span><span className="kpi-value text-base">{formatMoney(summary?.total_invested ?? 0)}</span></div>
           <div className="kpi"><span className="kpi-label">Profit</span><span className="kpi-value text-base">{formatMoney(summary?.total_profit_earned ?? 0)}</span></div>
           <div className="kpi"><span className="kpi-label">Profit due</span><span className="kpi-value text-base">{formatMoney(profitDue)}</span></div>

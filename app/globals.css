@@ -7,11 +7,12 @@
 :root { color-scheme: light; }
 
 html, body { height: 100%; }
-body { @apply bg-slate-50 text-slate-900 antialiased; }
+body { @apply bg-slate-50 text-slate-900 antialiased; overflow-wrap: break-word; }
 
 /* ── Cards ── */
 .card {
-  @apply bg-white rounded-2xl border border-slate-200 p-5;
+  /* min-w-0: as a grid child, a card must not grow to fit a wide table. */
+  @apply bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 min-w-0;
   box-shadow: 0 1px 3px 0 rgb(0 0 0 / .06), 0 1px 2px -1px rgb(0 0 0 / .06);
 }
 
@@ -29,16 +30,29 @@ body { @apply bg-slate-50 text-slate-900 antialiased; }
 
 /* ── Form ── */
 .input {
-  @apply w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm
+  @apply w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm
          focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none
          placeholder:text-slate-400 transition;
+}
+/* iOS gives date and month boxes a fixed width that sticks out of the card. */
+input[type='date'].input, input[type='month'].input {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 2.75rem;
 }
 .label { @apply block text-[11px] font-bold text-slate-500 mb-1.5 uppercase tracking-widest; }
 
 /* ── KPI tiles ── */
-.kpi { @apply card flex flex-col gap-1; }
+.kpi { @apply card flex flex-col gap-1; container-type: inline-size; }
 .kpi-label { @apply text-[11px] font-bold uppercase tracking-widest text-slate-400; }
-.kpi-value { @apply text-2xl font-bold text-slate-900 font-mono; }
+/* Sized from the tile, not the screen, so the figure always fits on one line:
+   16 characters ("AED 1,234,567.00") x 0.6em = 9.6em, so 10% of the tile. */
+.kpi-value {
+  @apply font-bold font-mono;
+  font-size: clamp(0.75rem, 10cqi, 1.5rem);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 
 /* ── Table ── */
 table.tbl { @apply w-full text-sm; }
@@ -47,6 +61,7 @@ table.tbl th {
   @apply text-left text-[11px] font-bold uppercase tracking-widest text-slate-500
          px-4 py-3 border-b border-slate-200;
 }
+table.tbl th.text-right { text-align: right; }
 table.tbl td   { @apply px-4 py-3 border-b border-slate-100 text-slate-700; }
 table.tbl tbody tr:hover { @apply bg-slate-50/60; }
 table.tbl tbody tr:last-child td { @apply border-b-0; }
@@ -54,14 +69,18 @@ table.tbl tfoot td {
   @apply bg-slate-50 font-semibold text-slate-900 border-t-2 border-b-0 border-slate-200;
 }
 
+/* On wider screens the table keeps its full width, so the card scrolls if the
+   columns don't fit. */
+.card:has(> table.tbl) { overflow-x: auto; }
+
 /* On phones a wide table must scroll inside its own box rather than
    stretching the page sideways. Applies to every .tbl without needing a
    wrapper at each call site. */
 @media (max-width: 1023px) {
   table.tbl {
     display: block;
-    min-width: 100%;
-    width: max-content;
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     white-space: nowrap;
@@ -69,6 +88,28 @@ table.tbl tfoot td {
   table.tbl th, table.tbl td { @apply px-3 py-2.5; }
   /* Notes columns are the usual culprit for absurd widths. */
   table.tbl td.wrap { white-space: normal; min-width: 12rem; }
+}
+
+/* Phones: one block per row, one "label  value" line per cell, so a table
+   members read on a phone needs no sideways scrolling. Give each td a
+   data-label. */
+@media (max-width: 639px) {
+  table.tbl-stack { white-space: normal; overflow-x: visible; }
+  table.tbl-stack thead { display: none; }
+  table.tbl-stack tbody, table.tbl-stack tfoot, table.tbl-stack tr { display: block; }
+  table.tbl-stack tr { @apply py-2 border-b border-slate-200; }
+  table.tbl-stack tbody tr:last-child { @apply border-b-0; }
+  table.tbl-stack td {
+    @apply flex items-baseline justify-between gap-4 px-0 py-1 border-0 text-right;
+    max-width: none;
+  }
+  table.tbl-stack tfoot tr { @apply bg-slate-50 rounded-xl px-3 border-b-0; }
+  table.tbl-stack tfoot td { @apply border-t-0; }
+  table.tbl-stack td::before {
+    content: attr(data-label);
+    @apply text-xs font-medium text-slate-500 text-left shrink-0;
+  }
+  table.tbl-stack td:empty { display: none; }
 }
 
 /* Comfortable tap targets on touch devices. */

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireShareholder } from '@/lib/auth/guards';
 import { createClient } from '@/lib/supabase/server';
 import { formatMoney, formatDate, formatMonth } from '@/lib/utils';
-import { sumBy, distributionTotals, sortDistributionItems } from '@/lib/totals';
+import { sumBy, distributionTotals, runOf, sortDistributionItems } from '@/lib/totals';
 
 export const dynamic = 'force-dynamic';
 
@@ -77,8 +77,13 @@ export default async function PortfolioPage() {
   );
 
   // Newest month first; the query returns them in creation order, which put
-  // the 2025 imports ahead of 2023 and a voided draft at the bottom.
-  const sortedItems = sortDistributionItems(items ?? [], (it) => shBranch.get(it.shareholder_id) ?? '');
+  // the 2025 imports ahead of 2023.
+  // Drafts and voided runs are left out: they are not owed, and RLS hides their
+  // month from members, which showed up as a blank row.
+  const liveItems = (items ?? []).filter((it) =>
+    ['approved', 'paid'].includes(runOf(it as any)?.status ?? ''),
+  );
+  const sortedItems = sortDistributionItems(liveItems, (it) => shBranch.get(it.shareholder_id) ?? '');
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -120,18 +125,18 @@ export default async function PortfolioPage() {
         {/* Per-branch ownership breakdown */}
         <div className="card">
           <h2 className="font-semibold mb-3">Ownership by branch</h2>
-          <table className="tbl">
+          <table className="tbl tbl-stack">
             <thead><tr><th>Branch</th><th className="text-right">Ownership %</th><th className="text-right">Invested</th><th className="text-right">Profit</th><th className="text-right">Withdrawn</th></tr></thead>
             <tbody>
               {shareholderRows.map((s) => {
                 const sm = (summaries ?? []).find((x: any) => x.shareholder_id === s.id) as any;
                 return (
                   <tr key={s.id}>
-                    <td>{(s.branch as unknown as { name: string } | null)?.name ?? '—'}</td>
-                    <td className="text-right tabular-nums">{Number(s.ownership_pct).toFixed(2)}%</td>
-                    <td className="text-right tabular-nums">{formatMoney(sm?.total_invested ?? 0)}</td>
-                    <td className="text-right tabular-nums">{formatMoney(sm?.total_profit_earned ?? 0)}</td>
-                    <td className="text-right tabular-nums">{formatMoney(sm?.total_withdrawn ?? 0)}</td>
+                    <td data-label="Branch">{(s.branch as unknown as { name: string } | null)?.name ?? '—'}</td>
+                    <td data-label="Ownership" className="text-right tabular-nums">{Number(s.ownership_pct).toFixed(2)}%</td>
+                    <td data-label="Invested" className="text-right tabular-nums">{formatMoney(sm?.total_invested ?? 0)}</td>
+                    <td data-label="Profit" className="text-right tabular-nums">{formatMoney(sm?.total_profit_earned ?? 0)}</td>
+                    <td data-label="Withdrawn" className="text-right tabular-nums">{formatMoney(sm?.total_withdrawn ?? 0)}</td>
                   </tr>
                 );
               })}
@@ -140,9 +145,9 @@ export default async function PortfolioPage() {
               <tfoot>
                 <tr>
                   <td colSpan={2}>Total</td>
-                  <td className="text-right tabular-nums">{formatMoney(totalInvested)}</td>
-                  <td className="text-right tabular-nums">{formatMoney(totalEarned)}</td>
-                  <td className="text-right tabular-nums">{formatMoney(totalWithdrawn)}</td>
+                  <td data-label="Invested" className="text-right tabular-nums">{formatMoney(totalInvested)}</td>
+                  <td data-label="Profit" className="text-right tabular-nums">{formatMoney(totalEarned)}</td>
+                  <td data-label="Withdrawn" className="text-right tabular-nums">{formatMoney(totalWithdrawn)}</td>
                 </tr>
               </tfoot>
             )}
@@ -152,34 +157,38 @@ export default async function PortfolioPage() {
         {/* Distributions */}
         <div className="card">
           <h2 className="font-semibold mb-3">Distributions</h2>
-          <table className="tbl">
+          <table className="tbl tbl-stack">
             <thead>
               <tr>
                 <th>Branch</th><th>Month</th><th>Status</th>
                 <th className="text-right">Computed</th><th className="text-right">Adjustment</th>
-                <th className="text-right">Final</th><th>Paid</th>
+                <th className="text-right">Final</th><th>Forwarded on</th>
               </tr>
             </thead>
             <tbody>
               {sortedItems.map((it: any) => (
                 <tr key={it.id}>
-                  <td className="text-slate-500">{shBranch.get(it.shareholder_id) ?? '—'}</td>
-                  <td>{it.run?.period_start ? formatMonth(it.run.period_start) : '—'}</td>
-                  <td>
-                    {it.run?.status}
-                    {it.run?.is_backfill && (
-                      <span
-                        className="ml-1 text-[10px] uppercase tracking-wide text-amber-700"
-                        title="Imported from records that predate this system"
-                      >
-                        historical
+                  <td data-label="Branch" className="text-slate-500">{shBranch.get(it.shareholder_id) ?? '—'}</td>
+                  <td data-label="Month">{it.run?.period_start ? formatMonth(it.run.period_start) : '—'}</td>
+                  <td data-label="Status">
+                    <span>
+                      <span className={it.paid_at ? 'text-emerald-700' : 'text-amber-700'}>
+                        {it.paid_at ? 'Forwarded' : 'Due'}
                       </span>
-                    )}
+                      {it.run?.is_backfill && (
+                        <span
+                          className="ml-1 text-[10px] uppercase tracking-wide text-amber-700"
+                          title="Imported from records that predate this system"
+                        >
+                          historical
+                        </span>
+                      )}
+                    </span>
                   </td>
-                  <td className="text-right tabular-nums">{formatMoney(it.computed_amount)}</td>
-                  <td className="text-right tabular-nums">{formatMoney(it.manual_adjustment)}</td>
-                  <td className="text-right tabular-nums font-medium">{formatMoney(it.final_amount)}</td>
-                  <td>{it.paid_at ? formatDate(it.paid_at) : '—'}</td>
+                  <td data-label="Computed" className="text-right tabular-nums">{formatMoney(it.computed_amount)}</td>
+                  <td data-label="Adjustment" className="text-right tabular-nums">{formatMoney(it.manual_adjustment)}</td>
+                  <td data-label="Final" className="text-right tabular-nums font-medium">{formatMoney(it.final_amount)}</td>
+                  <td data-label="Forwarded on">{it.paid_at ? formatDate(it.paid_at) : '—'}</td>
                 </tr>
               ))}
               {sortedItems.length === 0 && (
@@ -193,18 +202,12 @@ export default async function PortfolioPage() {
                   <tr>
                     <td colSpan={3}>
                       Total
-                      {t.excluded > 0 && (
-                        <span className="ml-1 text-xs font-normal text-slate-500">
-                          (approved &amp; paid only; {t.excluded} void/draft excluded)
-                        </span>
-                      )}
                     </td>
-                    <td className="text-right tabular-nums">{formatMoney(t.computed)}</td>
-                    <td className="text-right tabular-nums">{formatMoney(t.adjustment)}</td>
-                    <td className="text-right tabular-nums">{formatMoney(t.final)}</td>
-                    <td className="whitespace-nowrap text-xs font-normal text-slate-600">
-                      paid {formatMoney(t.paid)}
-                      {t.owed > 0.004 && <> · owed {formatMoney(t.owed)}</>}
+                    <td data-label="Computed" className="text-right tabular-nums">{formatMoney(t.computed)}</td>
+                    <td data-label="Adjustment" className="text-right tabular-nums">{formatMoney(t.adjustment)}</td>
+                    <td data-label="Final" className="text-right tabular-nums">{formatMoney(t.final)}</td>
+                    <td data-label="Forwarded">
+                      {formatMoney(t.paid)}
                     </td>
                   </tr>
                 </tfoot>
@@ -216,17 +219,17 @@ export default async function PortfolioPage() {
         <div className="grid md:grid-cols-2 gap-6">
           <div className="card">
             <h2 className="font-semibold mb-3">Investments</h2>
-            <table className="tbl">
+            <table className="tbl tbl-stack">
               <thead><tr><th>Date</th><th>Branch</th><th className="text-right">Amount</th><th>Notes</th></tr></thead>
               <tbody>
                 {(investments ?? []).map((i: any) => {
                   const branchLabel = shBranch.get(i.shareholder_id) ?? '—';
                   return (
                     <tr key={i.id}>
-                      <td>{formatDate(i.invested_at)}</td>
-                      <td className="text-slate-500">{branchLabel}</td>
-                      <td className="text-right tabular-nums">{formatMoney(i.amount)}</td>
-                      <td className="text-slate-500 truncate max-w-xs">{i.notes ?? ''}</td>
+                      <td data-label="Date">{formatDate(i.invested_at)}</td>
+                      <td data-label="Branch" className="text-slate-500">{branchLabel}</td>
+                      <td data-label="Amount" className="text-right tabular-nums">{formatMoney(i.amount)}</td>
+                      <td data-label="Notes" className="wrap text-slate-500">{i.notes ?? ''}</td>
                     </tr>
                   );
                 })}
@@ -238,7 +241,7 @@ export default async function PortfolioPage() {
                 <tfoot>
                   <tr>
                     <td colSpan={2}>Total</td>
-                    <td className="text-right tabular-nums">{formatMoney(sumBy(investments ?? [], (i: any) => i.amount))}</td>
+                    <td data-label="Amount" className="text-right tabular-nums">{formatMoney(sumBy(investments ?? [], (i: any) => i.amount))}</td>
                     <td></td>
                   </tr>
                 </tfoot>
@@ -247,15 +250,15 @@ export default async function PortfolioPage() {
           </div>
           <div className="card">
             <h2 className="font-semibold mb-3">Withdrawals</h2>
-            <table className="tbl">
+            <table className="tbl tbl-stack">
               <thead><tr><th>Date</th><th>Branch</th><th>Source</th><th className="text-right">Amount</th></tr></thead>
               <tbody>
                 {(withdrawals ?? []).map((w: any) => (
                   <tr key={w.id}>
-                    <td>{formatDate(w.withdrawn_at)}</td>
-                    <td className="text-slate-500">{shBranch.get(w.shareholder_id) ?? '—'}</td>
-                    <td className="text-slate-500">{w.source}</td>
-                    <td className="text-right tabular-nums">{formatMoney(w.amount)}</td>
+                    <td data-label="Date">{formatDate(w.withdrawn_at)}</td>
+                    <td data-label="Branch" className="text-slate-500">{shBranch.get(w.shareholder_id) ?? '—'}</td>
+                    <td data-label="Source" className="text-slate-500">{w.source}</td>
+                    <td data-label="Amount" className="text-right tabular-nums">{formatMoney(w.amount)}</td>
                   </tr>
                 ))}
                 {(withdrawals ?? []).length === 0 && (
@@ -266,7 +269,7 @@ export default async function PortfolioPage() {
                 <tfoot>
                   <tr>
                     <td colSpan={3}>Total</td>
-                    <td className="text-right tabular-nums">{formatMoney(sumBy(withdrawals ?? [], (w: any) => w.amount))}</td>
+                    <td data-label="Amount" className="text-right tabular-nums">{formatMoney(sumBy(withdrawals ?? [], (w: any) => w.amount))}</td>
                   </tr>
                 </tfoot>
               )}

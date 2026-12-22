@@ -219,6 +219,57 @@ export async function approveDistributionRun(run_id: string): Promise<ActionResu
   return { ok: true, data: null };
 }
 
+/**
+ * One step from a declared month to amounts members can see: create the run if
+ * there isn't one, then approve it, which locks the month.
+ *
+ * `expectedAmount` is the figure the admin was looking at. If it was changed
+ * meanwhile, stop rather than lock an amount they never saw.
+ */
+export async function confirmMonth(
+  profitId: string,
+  expectedAmount: number,
+): Promise<ActionResult> {
+  await requireAdmin();
+  if (!idSchema.safeParse(profitId).success) return { ok: false, error: 'Invalid ID' };
+
+  const supabase = await createClient();
+  const { data: declared, error } = await supabase
+    .from('monthly_profits')
+    .select('id, branch_id, period_month, declared_amount')
+    .eq('id', profitId)
+    .maybeSingle<DeclaredAmount>();
+  if (error) return { ok: false, error: error.message };
+  if (!declared) return { ok: false, error: 'This month no longer exists.' };
+  if (round2(Number(declared.declared_amount)) !== round2(expectedAmount)) {
+    return { ok: false, error: 'The amount for this month has changed. Check the new figure and confirm again.' };
+  }
+
+  const { data: run, error: runErr } = await supabase
+    .from('distribution_runs')
+    .select('id, status')
+    .eq('monthly_profit_id', profitId)
+    .neq('status', 'void')
+    .maybeSingle<{ id: string; status: string }>();
+  if (runErr) return { ok: false, error: runErr.message };
+  if (run && run.status !== 'draft') return { ok: true, data: null };
+
+  let runId = run?.id;
+  if (!runId) {
+    const created = await createDistributionRun({
+      branch_id: declared.branch_id,
+      period_month: declared.period_month.slice(0, 7),
+      notes: null,
+    });
+    if (!created.ok) return created;
+    runId = created.data.run_id;
+  }
+  const res = await approveDistributionRun(runId);
+  revalidatePath('/admin/profit');
+  revalidatePath('/portfolio');
+  return res;
+}
+
 export async function payDistributionRun(run_id: string): Promise<ActionResult> {
   const idCheck = idSchema.safeParse(run_id);
   if (!idCheck.success) return { ok: false, error: 'Invalid run ID' };
@@ -252,6 +303,18 @@ export async function voidDistributionRun(run_id: string): Promise<ActionResult>
     .single<{ status: string; monthly_profit_id: string | null }>();
   if (!run) return { ok: false, error: 'Not found' };
   if (run.status === 'paid') return { ok: false, error: 'Cannot void a paid run.' };
+
+  // A forwarded amount is locked. Voiding around it would drop it from the
+  // member's profit while its withdrawal stayed.
+  const { count: forwarded, error: fwdErr } = await supabase
+    .from('distribution_items')
+    .select('*', { count: 'exact', head: true })
+    .eq('run_id', run_id)
+    .not('paid_at', 'is', null);
+  if (fwdErr) return { ok: false, error: fwdErr.message };
+  if ((forwarded ?? 0) > 0) {
+    return { ok: false, error: 'Some of this month has been forwarded. Undo those on Payouts first.' };
+  }
 
   const { error } = await supabase
     .from('distribution_runs')

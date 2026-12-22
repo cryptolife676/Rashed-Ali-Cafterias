@@ -25,3 +25,8 @@ export function previousMonthDubai(now: Date = new Date()): string {
   const d = new Date(Date.UTC(y, m - 2, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
+
+/** Today's date in UAE time, "YYYY-MM-DD" — the date the database checks against. */
+export function todayDubai(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(now);
+}
