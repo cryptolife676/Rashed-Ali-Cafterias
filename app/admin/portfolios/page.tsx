@@ -40,12 +40,40 @@ export default async function PortfoliosPage({
     }
     return Array.from(m.entries()).sort(([a], [b]) => a.localeCompare(b));
   }
-  const teamGroups = groupByBranch(list.filter((s) => s.payout_via_profile_id));
+  const teamRows = list.filter((s) => s.payout_via_profile_id);
   const otherGroups = groupByBranch(list.filter((s) => !s.payout_via_profile_id));
-  const sections: { title: string; groups: [string, any[]][] }[] = [
-    { title: 'My team', groups: teamGroups },
-    { title: 'Other partners', groups: otherGroups },
-  ].filter((sec) => sec.groups.length > 0);
+
+  // One entry per person, not per branch: opening a member shows all their
+  // branches together, so the totals listed here are the same ones.
+  const [{ data: teamSummaryRows }, allOpen, { data: declaredRows }] = await Promise.all([
+    supabase.from('v_shareholder_summary').select('*').in('shareholder_id', teamRows.map((s) => s.id)),
+    getOpenShares(supabase),
+    supabase.from('monthly_profits').select('branch_id, period_month').order('period_month', { ascending: false }),
+  ]);
+  const teamSummaries = addOpenToSummaries(teamSummaryRows ?? [], allOpen);
+  const lastEntered = (branchId: string) =>
+    (declaredRows ?? []).find((d) => d.branch_id === branchId)?.period_month as string | undefined;
+
+  const people = new Map<string, any[]>();
+  for (const s of teamRows) {
+    const key = s.profile_id ?? s.id;
+    people.set(key, [...(people.get(key) ?? []), s]);
+  }
+  const team = [...people.entries()].map(([key, rows]) => {
+    const own = teamSummaries.filter((x: any) => rows.some((s) => s.id === x.shareholder_id)) as any[];
+    const profit = sumBy(own, (x) => x.total_profit_earned);
+    const withdrawn = sumBy(own, (x) => x.total_withdrawn);
+    return {
+      key,
+      rows,
+      figures: [
+        ['Invested', sumBy(own, (x) => x.total_invested)],
+        ['Profit', profit],
+        ['Withdrawn', withdrawn],
+        ['Profit due', profit - withdrawn],
+      ] as [string, number][],
+    };
+  });
 
   const selected = list.find((s) => s.id === sh) ?? null;
 
@@ -56,7 +84,7 @@ export default async function PortfoliosPage({
       ? list.filter((s) => s.profile_id === selected.profile_id).map((s) => s.id)
       : [selected.id];
 
-    const [{ data: summaryRows }, { data: investments }, { data: withdrawals }, { data: itemRows }, openShares] =
+    const [{ data: summaryRows }, { data: investments }, { data: withdrawals }, { data: itemRows }] =
       await Promise.all([
         supabase.from('v_shareholder_summary').select('*').in('shareholder_id', ids),
         supabase
@@ -76,9 +104,11 @@ export default async function PortfoliosPage({
           )
           .in('shareholder_id', ids)
           .order('created_at', { ascending: false }),
-        getOpenShares(supabase, ids),
       ]);
-    const { items, open } = withOpenShares(itemRows ?? [], openShares);
+    const { items, open } = withOpenShares(
+      itemRows ?? [],
+      allOpen.filter((o) => ids.includes(o.shareholder_id)),
+    );
     const summaries = addOpenToSummaries(summaryRows ?? [], open);
 
     const rows = list.filter((s) => ids.includes(s.id));
@@ -105,38 +135,67 @@ export default async function PortfoliosPage({
         <p className="page-subtitle">Select a member to view their portfolio exactly as they see it.</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[320px_minmax(0,1fr)] gap-6 items-start">
         {/* ── Selector ── */}
-        <aside className="card p-0 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-100 text-[11px] font-bold uppercase tracking-widest text-slate-400">
-            Members
-          </div>
-          <div className="max-h-[72vh] overflow-y-auto">
-            {sections.map((sec) => (
-              <div key={sec.title}>
-                <div className="px-4 py-2 bg-slate-900 text-[11px] font-bold uppercase tracking-widest text-white/80">
-                  {sec.title}
-                </div>
-                {sec.groups.map(([branchName, rows]) => (
-                  <div key={sec.title + branchName}>
-                    <div className="px-4 py-2 bg-slate-50 text-xs font-bold text-slate-600 border-b border-slate-100">
-                      {branchName}
-                    </div>
-                    {rows.map((s) => (
-                      <Link
-                        key={s.id}
-                        href={`/admin/portfolios?sh=${s.id}`}
-                        className={`flex items-center justify-between gap-2 px-4 py-2.5 text-sm border-b border-slate-50 transition-colors ${
-                          s.id === sh ? 'bg-brand-50 text-brand-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        <span className="truncate">{s.display_name}</span>
-                        <span className="text-xs text-slate-400 tabular-nums shrink-0">
-                          {Number(s.ownership_pct).toFixed(2)}%
-                        </span>
-                      </Link>
-                    ))}
+        <aside className="card !p-0 overflow-hidden">
+          <div className="lg:max-h-[72vh] lg:overflow-y-auto">
+            {team.length > 0 && <ListHeading>My team</ListHeading>}
+            {team.map((m) => {
+              const active = m.rows.some((s) => s.id === sh);
+              return (
+                <Link
+                  key={m.key}
+                  href={`/admin/portfolios?sh=${m.rows[0].id}`}
+                  aria-current={active ? 'true' : undefined}
+                  className={`block px-4 py-3 border-b border-slate-100 transition-colors ${
+                    active ? 'bg-brand-50' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <div className={`font-semibold ${active ? 'text-brand-700' : 'text-slate-900'}`}>
+                    {m.rows[0].display_name}
                   </div>
+                  {m.rows.map((s) => {
+                    const last = lastEntered(s.branch_id);
+                    return (
+                      <div key={s.id} className="text-xs text-slate-500">
+                        {s.branch?.name ?? '—'}: {Number(s.ownership_pct).toFixed(2)}%
+                        {last ? `, profit up to ${formatMonth(last)}` : ', no profit entered'}
+                      </div>
+                    );
+                  })}
+                  <dl className="mt-2 space-y-1 text-sm">
+                    {m.figures.map(([label, value]) => (
+                      <div key={label} className="flex flex-wrap justify-between gap-x-3">
+                        <dt className="text-slate-500">{label}</dt>
+                        <dd className={`tabular-nums ${label === 'Profit due' ? 'font-semibold text-amber-700' : 'text-slate-800'}`}>
+                          {formatMoney(value)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </Link>
+              );
+            })}
+
+            {otherGroups.length > 0 && <ListHeading>Other partners</ListHeading>}
+            {otherGroups.map(([branchName, rows]) => (
+              <div key={branchName}>
+                <div className="px-4 py-2 bg-slate-50 text-xs font-bold text-slate-600 border-b border-slate-100">
+                  {branchName}
+                </div>
+                {rows.map((s) => (
+                  <Link
+                    key={s.id}
+                    href={`/admin/portfolios?sh=${s.id}`}
+                    className={`flex items-center justify-between gap-2 px-4 py-3 text-sm border-b border-slate-50 transition-colors ${
+                      s.id === sh ? 'bg-brand-50 text-brand-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="min-w-0">{s.display_name}</span>
+                    <span className="text-xs text-slate-400 tabular-nums shrink-0">
+                      {Number(s.ownership_pct).toFixed(2)}%
+                    </span>
+                  </Link>
                 ))}
               </div>
             ))}
@@ -145,10 +204,11 @@ export default async function PortfoliosPage({
         </aside>
 
         {/* ── Portfolio view ── */}
-        <div className="space-y-6">
+        {/* On a phone the opened portfolio comes first, not below the long list. */}
+        <div className={`space-y-6 min-w-0 ${view ? 'order-first lg:order-none' : ''}`}>
           {!view ? (
             <div className="card text-center text-slate-400 py-20">
-              Select a member on the left to view their portfolio.
+              Select a member from the list to view their portfolio.
             </div>
           ) : (
             <>
@@ -166,7 +226,7 @@ export default async function PortfoliosPage({
               </div>
 
               {/* KPIs */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 2xl:grid-cols-4 gap-4">
                 <div className="kpi"><span className="kpi-label">Total Invested</span><span className="kpi-value">{formatMoney(view.totals.invested)}</span></div>
                 <div className="kpi"><span className="kpi-label">Profit Earned</span><span className="kpi-value">{formatMoney(view.totals.earned)}</span></div>
                 <div className="kpi"><span className="kpi-label">Withdrawn</span><span className="kpi-value">{formatMoney(view.totals.withdrawn)}</span></div>
@@ -328,6 +388,14 @@ export default async function PortfoliosPage({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function ListHeading({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="px-4 py-2 bg-slate-900 text-[11px] font-bold uppercase tracking-widest text-white/80">
+      {children}
     </div>
   );
 }
