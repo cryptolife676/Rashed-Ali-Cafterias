@@ -5,11 +5,12 @@ import { useRouter } from 'next/navigation';
 import { Check, Lock } from 'lucide-react';
 import { formatDate, formatMoney, formatMonth } from '@/lib/utils';
 import { sumBy } from '@/lib/totals';
-import { confirmMonth } from '@/server/actions/distributions';
+import { forwardOpenShare } from '@/server/actions/distributions';
 import { payDistributionItems, savePayoutNote } from '@/server/actions/payouts';
 
 export type ProfitItem = {
   id: string;
+  shareholderId: string;
   member: string;
   amount: number;
   paidAt: string | null;
@@ -22,8 +23,8 @@ export type ProfitMonth = {
   declared: number;
   branch: string;
   month: string;
-  /** Approved: the split is final, members can see it, and it can be ticked. */
-  confirmed: boolean;
+  /** The split is fixed. Until the first tick the month's amount can still be corrected. */
+  locked: boolean;
   historical: boolean;
   items: ProfitItem[];
 };
@@ -47,10 +48,6 @@ export default function ProfitBoard({ months, today }: { months: ProfitMonth[]; 
   const items = scope.flatMap((m) => m.items);
   const total = sumBy(items, (i) => i.amount);
   const forwarded = sumBy(items.filter((i) => i.paidAt), (i) => i.amount);
-  const unconfirmed = sumBy(
-    scope.filter((m) => !m.confirmed).flatMap((m) => m.items),
-    (i) => i.amount,
-  );
 
   const visible = scope
     .map((m) => ({
@@ -59,7 +56,7 @@ export default function ProfitBoard({ months, today }: { months: ProfitMonth[]; 
         (i) => status === 'all' || (status === 'forwarded' ? Boolean(i.paidAt) : !i.paidAt),
       ),
     }))
-    .filter((m) => m.items.length > 0 || (status !== 'forwarded' && !m.confirmed));
+    .filter((m) => m.items.length > 0 || (status !== 'forwarded' && !m.locked));
   const current = visible.filter((m) => !m.historical);
   const historical = visible.filter((m) => m.historical);
 
@@ -77,11 +74,6 @@ export default function ProfitBoard({ months, today }: { months: ProfitMonth[]; 
         <div className="kpi">
           <span className="kpi-label">Still due</span>
           <span className="kpi-value text-amber-700">{formatMoney(total - forwarded)}</span>
-          {unconfirmed > 0 && (
-            <span className="text-xs text-slate-500">
-              {formatMoney(unconfirmed)} of this is not confirmed yet
-            </span>
-          )}
         </div>
       </div>
 
@@ -113,26 +105,7 @@ export default function ProfitBoard({ months, today }: { months: ProfitMonth[]; 
 }
 
 function MonthCard({ month: m, today }: { month: ProfitMonth; today: string }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const [err, setErr] = useState<string | null>(null);
-
-  function confirmSplit() {
-    if (!m.profitId) return;
-    const profitId = m.profitId;
-    if (!confirm(
-      `Confirm ${m.branch}, ${formatMonth(m.month)}: ${formatMoney(m.declared)}?\n\n` +
-        'This locks the month and shows each member their amount.',
-    )) return;
-    setErr(null);
-    start(async () => {
-      const res = await confirmMonth(profitId, m.declared);
-      if (!res.ok) setErr(res.error);
-      router.refresh();
-    });
-  }
-
-  const allForwarded = m.confirmed && m.items.every((i) => i.paidAt || i.amount <= 0);
+  const allForwarded = m.items.length > 0 && m.items.every((i) => i.paidAt || i.amount <= 0);
 
   return (
     <section className="card" aria-label={`${m.branch}, ${formatMonth(m.month)}`}>
@@ -141,38 +114,26 @@ function MonthCard({ month: m, today }: { month: ProfitMonth; today: string }) {
           <h2 className="font-semibold">{formatMonth(m.month)}</h2>
           <p className="text-sm text-slate-500">{m.branch}</p>
         </div>
-        <span className={!m.confirmed ? 'badge-slate' : allForwarded ? 'badge-green' : 'badge-amber'}>
-          {!m.confirmed ? 'Not confirmed' : allForwarded ? 'Forwarded' : 'Due'}
+        <span className={allForwarded ? 'badge-green' : 'badge-amber'}>
+          {allForwarded ? 'Forwarded' : 'Due'}
         </span>
       </div>
 
-      <ul className="mt-3 divide-y divide-slate-100">
-        {m.items.map((it) => (
-          <ItemRow key={it.id} item={it} confirmed={m.confirmed} today={today} />
-        ))}
-      </ul>
-
-      {!m.confirmed && (
-        <div className="mt-3 rounded-xl bg-slate-50 p-3 space-y-3">
-          <p className="text-sm text-slate-600">
-            {m.items.length === 0
-              ? 'No members are set for this cafeteria, so there is nobody to divide this amount between.'
-              : 'Members can’t see this month yet. Confirm the split to show it to them and start ticking.'}
-          </p>
-          {m.items.length > 0 && (
-            <button className="btn-primary w-full sm:w-auto" disabled={pending} onClick={confirmSplit}>
-              <Lock className="w-4 h-4 shrink-0" aria-hidden />
-              {pending ? 'Confirming…' : 'Confirm and lock month'}
-            </button>
-          )}
-        </div>
+      {m.items.length === 0 ? (
+        <p className="mt-3 text-sm text-slate-600">
+          No members are set for this cafeteria, so there is nobody to divide{' '}
+          {formatMoney(m.declared)} between.
+        </p>
+      ) : (
+        <ul className="mt-3 divide-y divide-slate-100">
+          {m.items.map((it) => <ItemRow key={it.shareholderId} item={it} month={m} today={today} />)}
+        </ul>
       )}
-      {err && <p className="mt-2 text-sm text-red-600" role="alert">{err}</p>}
     </section>
   );
 }
 
-function ItemRow({ item, confirmed, today }: { item: ProfitItem; confirmed: boolean; today: string }) {
+function ItemRow({ item, month, today }: { item: ProfitItem; month: ProfitMonth; today: string }) {
   const router = useRouter();
   const uid = useId();
   const [pending, start] = useTransition();
@@ -182,7 +143,7 @@ function ItemRow({ item, confirmed, today }: { item: ProfitItem; confirmed: bool
   const [err, setErr] = useState<string | null>(null);
 
   const paid = Boolean(item.paidAt);
-  const payable = confirmed && !paid && item.amount > 0;
+  const payable = !paid && item.amount > 0;
 
   function show(which: 'forward' | 'note') {
     setErr(null);
@@ -195,9 +156,17 @@ function ItemRow({ item, confirmed, today }: { item: ProfitItem; confirmed: bool
     setErr(null);
     start(async () => {
       const res = open === 'forward'
-        ? await payDistributionItems([item.id], { paidOn, remarks: note })
+        ? month.locked || !month.profitId
+          ? await payDistributionItems([item.id], { paidOn, remarks: note })
+          : await forwardOpenShare({
+              profitId: month.profitId,
+              shareholderId: item.shareholderId,
+              expectedAmount: month.declared,
+              paidOn,
+              remarks: note,
+            })
         : await savePayoutNote(item.id, note);
-      if (!res.ok) { setErr(res.error); return; }
+      if (!res.ok) { setErr(res.error); router.refresh(); return; }
       setOpen(null);
       router.refresh();
     });
@@ -213,7 +182,7 @@ function ItemRow({ item, confirmed, today }: { item: ProfitItem; confirmed: bool
           aria-label={
             paid ? `${item.member}: forwarded and locked`
               : payable ? `Mark ${item.member} ${formatMoney(item.amount)} as forwarded`
-                : `${item.member}: not ready to forward`
+                : `${item.member}: nothing to forward`
           }
           className={`w-11 h-11 shrink-0 rounded-xl border-2 grid place-items-center transition ${
             paid ? 'bg-emerald-600 border-emerald-600 text-white'
@@ -237,10 +206,10 @@ function ItemRow({ item, confirmed, today }: { item: ProfitItem; confirmed: bool
               </span>
             ) : (
               <span className={payable ? 'text-amber-700' : 'text-slate-500'}>
-                {payable ? 'Due' : confirmed ? 'Nothing to forward' : 'Not confirmed'}
+                {payable ? 'Due' : 'Nothing to forward'}
               </span>
             )}
-            {confirmed && (
+            {month.locked && (
               <button type="button" className="py-1 text-brand-700 hover:underline" onClick={() => show('note')}>
                 {item.note ? 'Edit note' : 'Add note'}
               </button>
@@ -269,6 +238,11 @@ function ItemRow({ item, confirmed, today }: { item: ProfitItem; confirmed: bool
                 value={note} onChange={(e) => setNote(e.target.value)} />
             </div>
           </div>
+          {open === 'forward' && !month.locked && (
+            <p className="text-xs text-slate-600">
+              This also locks {formatMonth(month.month)} at {formatMoney(month.declared)} for all members.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <button className="btn-primary" disabled={pending}>
               {pending ? 'Saving…' : open === 'forward' ? 'Mark forwarded and lock' : 'Save note'}

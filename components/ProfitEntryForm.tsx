@@ -232,8 +232,8 @@ export default function ProfitEntryForm({
       {!compact && (
         <p className="text-xs text-slate-500">
           Enter what the team is owed for the month — not the branch&apos;s total profit. It is
-          divided between the members by their shares. Re-saving the same branch and month replaces
-          the earlier figure, unless it has already been distributed.
+          divided between the members by their shares, and they see it as soon as you save. Re-saving
+          the same branch and month replaces the earlier figure, until any of it is forwarded.
         </p>
       )}
       {err && <div className="text-sm text-red-600" role="alert">{err}</div>}

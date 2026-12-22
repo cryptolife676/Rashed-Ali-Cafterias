@@ -46,22 +46,13 @@ export default async function MonthlyProfitPage() {
   }));
   const lastMonth = previousMonthDubai();
 
-  // The admin's real to-do list: declared but not yet distributed. A locked
-  // month has been distributed even when RLS hides its run from non-admins.
-  const pending = rows.filter(
-    (r) =>
-      !r.is_locked &&
-      !(r.runs ?? []).some((run) => run.status !== 'void') &&
-      Number(r.declared_amount) > 0,
-  );
-
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold">Monthly Profit</h1>
         <p className="text-sm text-slate-500 mt-1">
           One figure per branch per month: what the tracked members are owed
-          between them. It is split by their shares. Day-to-day sales and costs
+          between them. It is split by their shares, and each member sees theirs as soon as you save. Day-to-day sales and costs
           stay in each branch&apos;s own books.
         </p>
       </div>
@@ -73,24 +64,6 @@ export default async function MonthlyProfitPage() {
         defaultMonth={lastMonth}
         maxMonth={lastMonth}
       />
-
-      {pending.length > 0 && (
-        <div className="card border-l-4 border-amber-400">
-          <h2 className="font-semibold text-sm">Awaiting distribution</h2>
-          <p className="text-sm text-slate-600 mt-1">
-            {pending.length === 1 ? 'One month has' : `${pending.length} months have`} a
-            figure with no distribution run yet:{' '}
-            {pending
-              .slice(0, 6)
-              .map((r) => `${r.branch?.name ?? '—'} · ${formatMonth(r.period_month)}`)
-              .join(', ')}
-            {pending.length > 6 && ` and ${pending.length - 6} more`}.{' '}
-            <Link href="/admin/distributions" className="text-brand-700 hover:underline">
-              Go to Distributions
-            </Link>
-          </p>
-        </div>
-      )}
 
       <div className="card">
         <h2 className="font-semibold mb-3">Declared months (last 100)</h2>
@@ -150,7 +123,7 @@ export default async function MonthlyProfitPage() {
                         // distributed month shows no run; the lock still tells.
                         <span className="text-xs text-blue-700">distributed</span>
                       ) : amt > 0 ? (
-                        <span className="text-xs text-slate-400">not distributed</span>
+                        <span className="text-xs text-slate-400">due, can still be edited</span>
                       ) : (
                         <span className="text-xs text-slate-400">nothing to distribute</span>
                       )}

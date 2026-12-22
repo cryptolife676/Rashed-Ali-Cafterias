@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { formatMoney } from '@/lib/utils';
+import { getOpenShares, addOpenToSummaries } from '@/lib/open-shares';
 import { sumBy } from '@/lib/totals';
 import ShareholderForm from './ShareholderForm';
 
@@ -26,14 +27,16 @@ export default async function ShareholdersPage({
   // context, kept a tab away rather than mixed in.
   const showOthers = view === 'others';
   const supabase = await createClient();
-  const [{ data: shareholders }, { data: branches }, { data: summary }] = await Promise.all([
+  const [{ data: shareholders }, { data: branches }, { data: summaryRows }, open] = await Promise.all([
     supabase.from('shareholders').select('*').order('display_name'),
     supabase.from('branches').select('id, name').eq('is_active', true).order('name'),
     supabase.from('v_shareholder_summary').select('*'),
+    getOpenShares(supabase),
   ]);
+  const summary = addOpenToSummaries(summaryRows ?? [], open);
 
   const branchName = new Map((branches ?? []).map((b) => [b.id, b.name]));
-  const sumByID = new Map((summary ?? []).map((r: { shareholder_id: string }) => [r.shareholder_id, r]));
+  const sumByID = new Map(summary.map((r) => [r.shareholder_id, r]));
 
   // Group active ownership totals by branch (each branch should sum ≤ 100)
   const totalsByBranch = new Map<string, number>();

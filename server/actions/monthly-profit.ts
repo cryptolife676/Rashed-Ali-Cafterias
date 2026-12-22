@@ -17,6 +17,8 @@ function revalidate() {
   revalidatePath('/admin/monthly-profit');
   revalidatePath('/admin/dashboard');
   revalidatePath('/admin/distributions');
+  revalidatePath('/admin/profit');
+  revalidatePath('/portfolio');
 }
 
 /**

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { formatMoney, formatDate, formatMonth } from '@/lib/utils';
+import { getOpenShares, withOpenShares, addOpenToSummaries } from '@/lib/open-shares';
 import { sumBy, distributionTotals, sortDistributionItems } from '@/lib/totals';
 
 export const dynamic = 'force-dynamic';
@@ -55,7 +56,7 @@ export default async function PortfoliosPage({
       ? list.filter((s) => s.profile_id === selected.profile_id).map((s) => s.id)
       : [selected.id];
 
-    const [{ data: summaries }, { data: investments }, { data: withdrawals }, { data: items }] =
+    const [{ data: summaryRows }, { data: investments }, { data: withdrawals }, { data: itemRows }, openShares] =
       await Promise.all([
         supabase.from('v_shareholder_summary').select('*').in('shareholder_id', ids),
         supabase
@@ -75,7 +76,10 @@ export default async function PortfoliosPage({
           )
           .in('shareholder_id', ids)
           .order('created_at', { ascending: false }),
+        getOpenShares(supabase, ids),
       ]);
+    const { items, open } = withOpenShares(itemRows ?? [], openShares);
+    const summaries = addOpenToSummaries(summaryRows ?? [], open);
 
     const rows = list.filter((s) => ids.includes(s.id));
     const invested = (summaries ?? []).reduce((a: number, s: any) => a + Number(s.total_invested ?? 0), 0);
@@ -85,10 +89,10 @@ export default async function PortfoliosPage({
 
     view = {
       rows,
-      summaries: summaries ?? [],
+      summaries,
       investments: investments ?? [],
       withdrawals: withdrawals ?? [],
-      items: sortDistributionItems(items ?? [], (it: any) => shBranch.get(it.shareholder_id) ?? ''),
+      items: sortDistributionItems(items, (it: any) => shBranch.get(it.shareholder_id) ?? ''),
       totals: { invested, earned, withdrawn, profitDue: earned - withdrawn },
       shBranch,
     };
@@ -101,7 +105,7 @@ export default async function PortfoliosPage({
         <p className="page-subtitle">Select a member to view their portfolio exactly as they see it.</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-6 items-start">
         {/* ── Selector ── */}
         <aside className="card p-0 overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 text-[11px] font-bold uppercase tracking-widest text-slate-400">
@@ -209,7 +213,7 @@ export default async function PortfoliosPage({
                     <tr>
                       <th>Branch</th><th>Month</th><th>Status</th>
                       <th className="text-right">Computed</th><th className="text-right">Adjustment</th>
-                      <th className="text-right">Final</th><th>Paid</th>
+                      <th className="text-right">Final</th><th>Forwarded on</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -218,7 +222,9 @@ export default async function PortfoliosPage({
                         <td className="text-slate-500">{view.shBranch.get(it.shareholder_id) ?? '—'}</td>
                         <td>{it.run?.period_start ? formatMonth(it.run.period_start) : '—'}</td>
                         <td>
-                    {it.run?.status}
+                    <span className={it.paid_at ? 'text-emerald-700' : 'text-amber-700'}>
+                      {it.paid_at ? 'Forwarded' : 'Due'}
+                    </span>
                     {it.run?.is_backfill && (
                       <span
                         className="ml-1 text-[10px] uppercase tracking-wide text-amber-700"
@@ -245,11 +251,6 @@ export default async function PortfoliosPage({
                         <tr>
                           <td colSpan={3}>
                             Total
-                            {t.excluded > 0 && (
-                              <span className="ml-1 text-xs font-normal text-slate-500">
-                                (approved &amp; paid only; {t.excluded} void/draft excluded)
-                              </span>
-                            )}
                           </td>
                           <td className="text-right tabular-nums">{formatMoney(t.computed)}</td>
                           <td className="text-right tabular-nums">{formatMoney(t.adjustment)}</td>

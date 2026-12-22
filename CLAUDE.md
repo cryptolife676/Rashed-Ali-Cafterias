@@ -19,6 +19,8 @@ utility cannot override a property the component class already sets.
 
 ## Profit flow
 
-Declared month (`monthly_profits`) → distribution run (draft → approved, which locks the month) →
-each member's item is marked forwarded, which locks it and writes a withdrawal. Members only see
-approved and paid runs. `/admin/profit` does all of this in one place.
+Members see their share as soon as a month's amount is saved (`monthly_profits`); there is no
+confirm step (owner's decision). Until a month is locked its shares are calculated on read by
+`lib/open-shares.ts`. Ticking the first share on `/admin/profit` creates and approves the
+distribution run, which locks the month, then marks that share forwarded and writes a withdrawal.
+Any page showing profit totals must include open shares: `v_shareholder_summary` leaves them out.
